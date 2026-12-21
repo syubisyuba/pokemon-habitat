@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>포켓몬 서식지 찾기</title>
+<meta name="claude:search" content="한글로 포켓몬 이름을 검색하면 그 포켓몬 타입이 좋아하는 환경(물가, 공원, 숲, 산, 도심 등)을 내 위치 주변에서 OpenStreetMap으로 찾아 가까운 순으로 주소와 길찾기 링크를 보여주는 모바일 웹앱. 반대로 내 주변 환경을 분석해 나오기 쉬운 포켓몬 목록도 보여준다. 빨간 상단 띠와 지도, 카드형 목록으로 된 화면.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121417);--ink:light-dark(#1b1b1f,#eceef2);--sub:light-dark(#5d6170,#a3a8b5);--line:light-dark(#e6e7eb,#2a2e36);--card:light-dark(#f6f6f8,#1b1e24);--red:#d8352a;--dark:#23252b;--acc:#ffcb05}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--red);color:#fff;padding:18px 16px 0}
+h1{font:400 34px/1.05 "Do Hyeon",sans-serif;margin:0 0 4px}
+header p{margin:0 0 14px;opacity:.92;font-size:15px}
+.wrap{max-width:760px;margin:0 auto}
+nav{display:flex;gap:6px}
+nav button{flex:1;border:0;border-radius:14px 14px 0 0;padding:12px 8px;font:700 16px "Noto Sans KR",sans-serif;background:#b02a21;color:#fff;min-height:48px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+main{padding:16px}
+.warn{background:light-dark(#fff4cc,#3a3214);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+.search{position:relative}
+input,select{font:16px "Noto Sans KR",sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px 14px;width:100%;min-height:50px}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+#sug{list-style:none;margin:4px 0 0;padding:0;position:absolute;inset-inline:0;z-index:1000;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #0003;max-height:320px;overflow:auto}
+#sug:empty{display:none}
+#sug li{padding:12px 14px;cursor:pointer;display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+#sug li:hover,#sug li.on{background:var(--card)}
+.no{color:var(--sub);font-size:13px;width:44px}
+.chip{display:inline-block;color:#fff;border-radius:99px;padding:1px 10px;font-size:13px;font-weight:700;margin:2px 4px 2px 0}
+.row{display:flex;gap:8px;align-items:center;margin:12px 0;flex-wrap:wrap}
+.row select{width:auto;flex:1}
+.btn{border:0;border-radius:14px;background:var(--dark);color:#fff;font:700 16px "Noto Sans KR",sans-serif;padding:12px 16px;min-height:48px;cursor:pointer}
+:root[data-theme=dark] .btn{background:#3a3f4a}
+.btn.red{background:var(--red)}
+.poke{background:var(--card);border-radius:16px;padding:14px;margin:12px 0}
+.poke h2{font:400 28px/1.1 "Do Hyeon",sans-serif;margin:0 0 6px}
+.poke p{margin:6px 0 0;font-size:15px}
+#map{height:300px;border-radius:16px;margin:12px 0;background:var(--card);z-index:0}
+#status{font-size:15px;color:var(--sub);margin:8px 0}
+.filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.filters button{flex:none;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:99px;padding:6px 12px;font:700 14px "Noto Sans KR",sans-serif;min-height:40px;cursor:pointer}
+.filters button.on{background:var(--dark);color:#fff;border-color:var(--dark)}
+ol.places{list-style:none;padding:0;margin:8px 0}
+.places li{border-bottom:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 10px}
+.rank{font:400 22px "Do Hyeon",sans-serif;color:var(--red);text-align:center}
+.places b{font-size:17px}
+.meta{font-size:14px;color:var(--sub)}
+.dist{font-weight:700;color:var(--ink)}
+.links{grid-column:2;display:flex;gap:6px;flex-wrap:wrap}
+.links a{font-size:14px;font-weight:700;text-decoration:none;border-radius:10px;padding:8px 12px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.links a.k{background:#fee500;color:#191919;border-color:#fee500}
+.bars div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;gap:8px;align-items:center;margin:6px 0;font-size:15px}
+.bar{height:14px;border-radius:7px;background:var(--red)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:8px 0}
+.grid button{text-align:start;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:8px 10px;font:15px "Noto Sans KR",sans-serif;cursor:pointer;min-height:44px}
+h3{font:400 22px "Do Hyeon",sans-serif;margin:18px 0 6px}
+.muted{color:var(--sub);font-size:14px}
+footer{padding:20px 16px 32px;color:var(--sub);font-size:13px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>포켓몬 서식지 찾기</h1>
+<p>내 주변에서 그 포켓몬이 좋아하는 환경을 가까운 순으로 찾아드려요</p>
+<nav role="tablist"><button id="t1" role="tab" aria-selected="true">포켓몬으로 찾기</button><button id="t2" role="tab" aria-selected="false">내 주변 분석</button></nav>
+</div></header>
+<main class="wrap">
+<div class="warn"><b>안내</b> · 여기 나오는 곳은 지도 데이터(OpenStreetMap)상 실제 물가·공원·산 등이 있는 <b>후보 위치</b>예요. 포켓몬 출현을 보장하지 않으며, 게임 데이터는 쓰지 않아요.</div>
+
+<section id="p1">
+<div class="search">
+<input id="q" type="search" placeholder="포켓몬 이름 (예: 잉어킹, 피카츄)" autocomplete="off" aria-label="포켓몬 이름">
+<ul id="sug" role="listbox"></ul>
+</div>
+<div id="poke"></div>
+</section>
+
+<section id="p2" hidden>
+<p class="muted">지금 위치 주변에 어떤 환경이 많은지 세고, 그 환경을 좋아하는 포켓몬을 보여줘요.</p>
+</section>
+
+<div class="row">
+<select id="rad" aria-label="검색 반경"><option value="1000">반경 1km</option><option value="2000" selected>반경 2km</option><option value="3000">반경 3km</option><option value="5000">반경 5km</option></select>
+<button class="btn red" id="go">내 위치로 찾기</button>
+</div>
+<div id="status"></div>
+<div id="map" hidden></div>
+<div id="out"></div>
+</main>
+<footer class="wrap">지도·장소 데이터 © OpenStreetMap 기여자 · 포켓몬 이름 데이터 PokéAPI · 비공식 팬 도구이며 게임사와 관계없어요.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const RAW="이상해씨|b3B;이상해풀|b3E;이상해꽃|b3E;파이리|9B;리자드|9E;리자몽|92E;꼬부기|aB;어니부기|aE;거북왕|aE;캐터피|6B;단데기|6E;버터플|62E;뿔충이|63B;딱충이|63E;독침붕|63E;구구|02B;피죤|02E;피죤투|02E;꼬렛|0B;레트라|0E;깨비참|02B;깨비드릴조|02E;아보|3B;아보크|3E;피카츄|cE;라이츄|cE;모래두지|4B;고지|4E;니드런♀|3B;니드리나|3E;니드퀸|34E;니드런♂|3B;니드리노|3E;니드킹|34E;삐삐|hE;픽시|hE;식스테일|9B;나인테일|9E;푸린|0hE;푸크린|0hE;주뱃|32B;골뱃|32E;뚜벅쵸|b3B;냄새꼬|b3E;라플레시아|b3E;파라스|6bB;파라섹트|6bE;콘팡|63B;도나리|63E;디그다|4B;닥트리오|4E;나옹|0B;페르시온|0E;고라파덕|aB;골덕|aE;망키|1B;성원숭|1E;가디|9B;윈디|9E;발챙이|aB;슈륙챙이|aE;강챙이|a1E;캐이시|dB;윤겔라|dE;후딘|dE;알통몬|1B;근육몬|1E;괴력몬|1E;모다피|b3B;우츠동|b3E;우츠보트|b3E;왕눈해|a3B;독파리|a3E;꼬마돌|54B;데구리|54E;딱구리|54E;포니타|9B;날쌩마|9E;야돈|adB;야도란|adE;코일|c8B;레어코일|c8E;파오리|02B;두두|02B;두트리오|02E;쥬쥬|aB;쥬레곤|aeE;질퍽이|3B;질뻐기|3E;셀러|aB;파르셀|aeE;고오스|73B;고우스트|73E;팬텀|73E;롱스톤|54B;슬리프|dB;슬리퍼|dE;크랩|aB;킹크랩|aE;찌리리공|cB;붐볼|cE;아라리|bdB;나시|bdE;탕구리|4B;텅구리|4E;시라소몬|1E;홍수몬|1E;내루미|0B;또가스|3B;또도가스|3E;뿔카노|45B;코뿌리|45E;럭키|0E;덩쿠리|bB;캥카|0B;쏘드라|aB;시드라|aE;콘치|aB;왕콘치|aE;별가사리|aB;아쿠스타|adE;마임맨|dhE;스라크|62B;루주라|edE;에레브|cE;마그마|9E;쁘사이저|6B;켄타로스|0B;잉어킹|aB;갸라도스|a2E;라프라스|aeB;메타몽|0B;이브이|0B;샤미드|aE;쥬피썬더|cE;부스터|9E;폴리곤|0B;암나이트|5aB;암스타|5aE;투구|5aB;투구푸스|5aE;프테라|52B;잠만보|0E;프리져|e2L;썬더|c2L;파이어|92L;미뇽|fB;신뇽|fE;망나뇽|f2E;뮤츠|dL;뮤|dL;치코리타|bB;베이리프|bE;메가니움|bE;브케인|9B;마그케인|9E;블레이범|9E;리아코|aB;엘리게이|aE;장크로다일|aE;꼬리선|0B;다꼬리|0E;부우부|02B;야부엉|02E;레디바|62B;레디안|62E;페이검|63B;아리아도스|63E;크로뱃|32E;초라기|acB;랜턴|acE;피츄|cB;삐|hB;푸푸린|0hB;토게피|hB;토게틱|h2E;네이티|d2B;네이티오|d2E;메리프|cB;보송송|cE;전룡|cE;아르코|bE;마릴|ahE;마릴리|ahE;꼬지모|5E;왕구리|aE;통통코|b2B;두코|b2E;솜솜코|b2E;에이팜|0B;해너츠|bB;해루미|bE;왕자리|62B;우파|a4B;누오|a4E;에브이|dE;블래키|gE;니로우|g2B;야도킹|adE;무우마|7B;안농|dB;마자용|dE;키링키|0dB;피콘|6B;쏘콘|68E;노고치|0B;글라이거|42B;강철톤|84E;블루|hB;그랑블루|hE;침바루|a3B;핫삼|68E;단단지|65B;헤라크로스|61B;포푸니|geB;깜지곰|0B;링곰|0E;마그마그|9B;마그카르고|95E;꾸꾸리|e4B;메꾸리|e4E;코산호|a5B;총어|aB;대포무노|aE;딜리버드|e2B;만타인|a2E;무장조|82B;델빌|g9B;헬가|g9E;킹드라|afE;코코리|4B;코리갑|4E;폴리곤2|0E;노라키|0B;루브도|0B;배루키|1B;카포에라|1E;뽀뽀라|edB;에레키드|cB;마그비|9B;밀탱크|0B;해피너스|0E;라이코|cL;앤테이|9L;스이쿤|aL;애버라스|54B;데기라스|54E;마기라스|5gE;루기아|d2L;칠색조|92L;세레비|dbL;나무지기|bB;나무돌이|bE;나무킹|bE;아차모|9B;영치코|91E;번치코|91E;물짱이|aB;늪짱이|a4E;대짱이|a4E;포챠나|gB;그라에나|gE;지그제구리|0B;직구리|0E;개무소|6B;실쿤|6E;뷰티플라이|62E;카스쿤|6E;독케일|63E;연꽃몬|abB;로토스|abE;로파파|abE;도토링|bB;잎새코|bgE;다탱구|bgE;테일로|02B;스왈로|02E;갈모매|a2B;패리퍼|a2E;랄토스|dhB;킬리아|dhE;가디안|dhE;비구술|6aB;비나방|62E;버섯꼬|bB;버섯모|b1E;게을로|0B;발바로|0E;게을킹|0E;토중몬|64B;아이스크|62E;껍질몬|67E;소곤룡|0B;노공룡|0E;폭음룡|0E;마크탕|1B;하리뭉|1E;루리리|0hB;코코파스|5B;에나비|0B;델케티|0E;깜까미|g7B;입치트|8hB;가보리|85B;갱도라|85E;보스로라|85E;요가랑|1dB;요가램|1dE;썬더라이|cB;썬더볼트|cE;플러시|cB;마이농|cB;볼비트|6B;네오비트|6B;로젤리아|b3E;꼴깍몬|3B;꿀꺽몬|3E;샤프니아|agB;샤크니아|agE;고래왕자|aB;고래왕|aE;둔타|94B;폭타|94E;코터스|9B;피그점프|dB;피그킹|dE;얼루기|0B;톱치|4B;비브라바|4fE;플라이곤|4fE;선인왕|bB;밤선인|bgE;파비코|02B;파비코리|f2E;쟝고|0B;세비퍼|3B;루나톤|5dB;솔록|5dB;미꾸리|a4B;메깅|a4E;가재군|aB;가재장군|agE;오뚝군|4dB;점토도리|4dE;릴링|5bB;릴리요|5bE;아노딥스|56B;아말도|56E;빈티나|aB;밀로틱|aE;캐스퐁|0B;켈리몬|0B;어둠대신|7B;다크펫|7E;해골몽|7B;미라몽|7E;트로피우스|b2B;치렁|dE;앱솔|gB;마자|dB;눈꼬마|eB;얼음귀신|eE;대굴레오|eaB;씨레오|eaE;씨카이저|eaE;진주몽|aB;헌테일|aE;분홍장이|aE;시라칸|a5B;사랑동이|aB;아공이|fB;쉘곤|fE;보만다|f2E;메탕|8dB;메탕구|8dE;메타그로스|8dE;레지락|5L;레지아이스|eL;레지스틸|8L;라티아스|fdL;라티오스|fdL;가이오가|aL;그란돈|4L;레쿠쟈|f2L;지라치|8dL;테오키스|dL;모부기|bB;수풀부기|bE;토대부기|b4E;불꽃숭이|9B;파이숭이|91E;초염몽|91E;팽도리|aB;팽태자|aE;엠페르트|a8E;찌르꼬|02B;찌르버드|02E;찌르호크|02E;비버니|0B;비버통|0aE;귀뚤뚜기|6B;귀뚤톡크|6E;꼬링크|cB;럭시오|cE;렌트라|cE;꼬몽울|b3B;로즈레이드|b3E;두개도스|5B;램펄드|5E;방패톱스|58B;바리톱스|58E;도롱충이|6B;도롱마담|6bE;나메일|62E;세꿀버리|62B;비퀸|62E;파치리스|cB;브이젤|aB;플로젤|aE;체리버|bB;체리꼬|bE;깝질무|aB;트리토돈|a4E;겟핸보숭|0E;흔들풍손|72B;둥실라이드|72E;이어롤|0B;이어롭|0E;무우마직|7E;돈크로우|g2E;나옹마|0B;몬냥이|0E;랑딸랑|dB;스컹뿡|3gB;스컹탱크|3gE;동미러|8dB;동탁군|8dE;꼬지지|5B;흉내내|dhB;핑복|0B;페라페|02B;화강돌|7gB;딥상어동|f4B;한바이트|f4E;한카리아스|f4E;먹고자|0B;리오르|1B;루카리오|18E;히포포타스|4B;하마돈|4E;스콜피|36B;드래피온|3gE;삐딱구리|31B;독개굴|31E;무스틈니|bB;형광어|aB;네오라이트|aE;타만타|a2B;눈쓰개|beB;눈설왕|beE;포푸니라|geE;자포코일|c8E;내룸벨트|0E;거대코뿌리|45E;덩쿠림보|bE;에레키블|cE;마그마번|9E;토게키스|h2E;메가자리|62E;리피아|bE;글레이시아|eE;글라이온|42E;맘모꾸리|e4E;폴리곤Z|0E;엘레이드|d1E;대코파스|58E;야느와르몽|7E;눈여아|e7E;로토무|c7B;유크시|dL;엠라이트|dL;아그놈|dL;디아루가|8fL;펄기아|afL;히드런|98L;레지기가스|0L;기라티나|7fL;크레세리아|dL;피오네|aL;마나피|aL;다크라이|gL;쉐이미|bL;아르세우스|0L;비크티니|d9L;주리비얀|bB;샤비|bE;샤로다|bE;뚜꾸리|9B;차오꿀|91E;염무왕|91E;수댕이|aB;쌍검자비|aE;대검귀|aE;보르쥐|0B;보르그|0E;요테리|0B;하데리어|0E;바랜드|0E;쌔비냥|gB;레파르다스|gE;야나프|bB;야나키|bE;바오프|9B;바오키|9E;앗차프|aB;앗차키|aE;몽나|dB;몽얌나|dE;콩둘기|02B;유토브|02E;켄호로우|02E;줄뮤마|cB;제브라이카|cE;단굴|5B;암트르|5E;기가이어스|5E;또르박쥐|d2B;맘박쥐|d2E;두더류|4B;몰드류|48E;다부니|0B;으랏차|1B;토쇠골|1E;노보청|1E;동챙이|aB;두까비|a4E;두빅굴|a4E;던지미|1B;타격귀|1B;두르보|6bB;두르쿤|6bE;모아머|6bE;마디네|63B;휠구|63E;펜드라|63E;소미안|bhB;엘풍|bhE;치릴리|bB;드레디어|bE;배쓰나이|aB;깜눈크|4gB;악비르|4gE;악비아르|4gE;달막화|9B;불비달마|9E;마라카치|bB;돌살이|65B;암팰리스|65E;곤율랭|g1B;곤율거니|g1E;심보러|d2B;데스마스|7B;데스니칸|7E;프로토가|a5B;늑골라|a5E;아켄|52B;아케오스|52E;깨봉이|3B;더스트나|3E;조로아|gB;조로아크|gE;치라미|0B;치라치노|0E;고디탱|dB;고디보미|dE;고디모아젤|dE;유니란|dB;듀란|dE;란쿨루스|dE;꼬지보리|a2B;스완나|a2E;바닐프티|eB;바닐리치|eE;배바닐라|eE;사철록|0bB;바라철록|0bE;에몽가|c2B;딱정곤|6B;슈바르고|68E;깜놀버슬|b3B;뽀록나|b3E;탱그릴|a7B;탱탱겔|a7E;맘복치|aB;파쪼옥|6cB;전툴라|6cE;철시드|b8B;너트령|b8E;기어르|8B;기기어르|8E;기기기어르|8E;저리어|cB;저리릴|cE;저리더프|cE;리그레|dB;벰크|dE;불켜미|79B;램프라|79E;샹델라|79E;터검니|fB;액슨도|fE;액스라이즈|fE;코고미|eB;툰베어|eE;프리지오|eB;쪼마리|6B;어지리더|6E;메더|4cB;비조푸|1B;비조도|1E;크리만|fB;골비람|47B;골루그|47E;자망칼|g8B;절각참|g8E;버프론|0B;수리둥보|02B;워글|02E;벌차이|g2B;버랜지나|g2E;앤티골|9B;아이앤트|68B;모노두|gfB;디헤드|gfE;삼삼드래|gfE;활화르바|69B;불카모스|69E;코바르온|81L;테라키온|51L;비리디온|b1L;토네로스|2L;볼트로스|c2L;레시라무|f9L;제크로무|fcL;랜드로스|42L;큐레무|feL;케르디오|a1L;메로엣타|0dL;게노세크트|68L;도치마론|bB;도치보구|bE;브리가론|b1E;푸호꼬|9B;테르나|9E;마폭시|9dE;개구마르|aB;개굴반장|aE;개굴닌자|agE;파르빗|0B;파르토|04E;화살꼬빈|02B;불화살빈|92E;파이어로|92E;분이벌레|6B;분떠도리|6E;비비용|62E;레오꼬|90B;화염레오|90E;플라베베|hB;플라엣테|hE;플라제스|hE;메이클|bB;고고트|bE;판짱|1B;부란다|1gE;트리미앙|0B;냐스퍼|dB;냐오닉스|dE;단칼빙|87B;쌍검킬|87E;킬가르도|87E;슈쁘|hB;프레프티르|hE;나룸퍼프|hB;나루림|hE;오케이징|gdB;칼라마네로|gdE;거북손손|5aB;거북손데스|5aE;수레기|3aB;드래캄|3fE;완철포|aB;블로스터|aE;목도리키텔|c0B;일레도리자드|c0E;티고라스|5fB;견고라스|5fE;아마루스|5eB;아마루르가|5eE;님피아|hE;루차불|12B;데덴네|chB;멜리시|5hB;미끄메라|fB;미끄네일|fE;미끄래곤|fE;클레피|8hB;나목령|7bB;대로트|7bE;호바귀|7bB;펌킨인|7bE;꽁어름|eB;크레베이스|eE;음뱃|2fB;음번|2fE;제르네아스|hL;이벨타르|g2L;지가르데|f4L;디안시|5hL;후파|d7L;볼케니온|9aL;나몰빼미|b2B;빼미스로우|b2E;모크나이퍼|b7E;냐오불|9B;냐오히트|9E;어흥염|9gE;누리공|aB;키요공|aE;누리레느|ahE;콕코구리|02B;크라파|02E;왕큰부리|02E;영구스|0B;형사구스|0E;턱지충이|6B;전지충이|6cE;투구뿌논|6cE;오기지게|1B;모단단게|1eE;춤추새|92B;에블리|6hB;에리본|6hE;암멍이|5B;루가루암|5E;약어리|aB;시마사리|3aB;더시마사리|3aE;머드나기|4B;만마드|4E;물거미|a6B;깨비물거미|a6E;짜랑랑|bB;라란티스|bE;자마슈|bhB;마셰이드|bhE;야도뇽|39B;염뉴트|39E;포곰곰|01B;이븐곰|01E;달콤아|bB;달무리나|bE;달코퀸|bE;큐아링|hB;하랑우탄|0dB;내던숭이|1B;꼬시레|6aB;갑주무사|6aE;모래꿍|74B;모래성이당|74E;해무기|aB;타입:널|0L;실버디|0L;메테노|52B;자말라|0B;폭거북스|9fB;토게데마루|c8B;따라큐|7hB;치갈기|adB;할비롱|0fB;타타륜|7bB;짜랑꼬|fB;짜랑고우|f1E;짜랑고우거|f1E;카푸꼬꼬꼭|chL;카푸나비나|dhL;카푸브루루|bhL;카푸느지느|ahL;코스모그|dL;코스모움|dL;솔가레오|d8L;루나아라|d7L;텅비드|53B;매시붕|61B;페로코체|61B;전수목|cB;철화구야|82B;종이신도|b8B;악식킹|gfB;네크로즈마|dL;마기아나|8hL;마샤도|17L;베베놈|3B;아고용|3fE;차곡차곡|58B;두파팡|97B;제라오라|cL;멜탄|8L;멜메탈|8L;흥나숭|bB;채키몽|bE;고릴타|bE;염버니|9B;래비풋|9E;에이스번|9E;울머기|aB;누겔레온|aE;인텔리레온|aE;탐리스|0B;요씽리스|0E;파라꼬|2B;파크로우|2E;아머까오|28E;두루지벌레|6B;레돔벌레|6dE;이올브|6dE;훔처우|gB;폭슬라이|gE;꼬모카|bB;백솜모카|bE;우르|0B;배우르|0E;깨물부기|aB;갈가부기|a5E;멍파치|cB;펄스멍|cE;탄동|5B;탄차곤|59E;석탄산|59E;과사삭벌레|bfB;애프룡|bfE;단지래플|bfE;모래뱀|4B;사다이사|4E;윽우지|2aB;찌로꼬치|aB;꼬치조|aE;일레즌|c3B;스트린더|c3E;태우지네|96B;다태우지네|96E;때때무노|1B;케오퍼스|1E;데인차|7B;포트데스|7E;몸지브림|dB;손지브림|dE;브리무음|dhE;메롱꿍|ghB;쏘겨모|ghE;오롱털|ghE;가로막구리|g0E;나이킹|8E;산호르곤|7E;창파나이트|1E;마임꽁꽁|edE;데스판|47E;마빌크|hB;마휘핑|hE;대여르|1B;찌르성게|cB;누니머기|e6B;모스노우|e6E;돌헨진|5B;빙큐보|eB;에써르|d0B;모르페코|cgB;끼리동|8B;대왕끼리동|8E;파치래곤|cfB;파치르돈|ceB;어래곤|afB;어치르돈|aeB;두랄루돈|8fB;드라꼰|f7B;드래런치|f7E;드래펄트|f7E;자시안|hL;자마젠타|1L;무한다이노|3fL;치고마|1L;우라오스|1gL;자루도|gbL;레지에레키|cL;레지드래고|fL;블리자포스|eL;레이스포스|7L;버드렉스|dbL;신비록|0dE;사마자르|65E;다투곰|40E;대쓰여너|a7E;포푸니크|13E;장침바루|g3E;러브로스|h2L;나오하|bB;나로테|bE;마스카나|bgE;뜨아거|9B;악뜨거|9E;라우드본|97E;꾸왁스|aB;아꾸왁|aE;웨이니발|a1E;맛보돈|0B;퍼퓨돈|0E;타랜툴라|6B;트래피더|6E;콩알뚜기|6B;엑스레그|6gE;빠모|cB;빠모트|c1E;빠르모트|c1E;두리쥐|0B;파밀리쥐|0E;쫀도기|hB;바우첼|hE;미니브|b0B;올리뇨|b0E;올리르바|b0E;시비꼬|02B;베베솔트|5B;스태솔트|5E;콜로솔트|5E;카르본|9B;카디나르마|9dE;파라블레이즈|97E;빈나두|cB;찌리배리|cE;찌리비|c2B;찌리비크|c2E;오라티프|gB;마피티프|gE;땃쭈르|30B;태깅구르|30E;그푸리|b7B;공푸리|b7E;들눈해|4bB;육파리|4bE;절벼게|5B;캡싸이|bB;스코빌런|b9E;구르데|6B;베라카스|6dE;하느라기|dB;클레스퍼트라|dE;어리짱|h8B;벼리짱|h8E;두드리짱|h8E;바다그다|aB;바닥트리오|aE;떨구새|2gB;맨돌핀|aB;돌핀맨|aE;부르롱|83B;부르르룸|83E;모토마|f0B;꿈트렁|8B;초롱순|53B;킬라플로르|53E;망망이|7B;묘두기|7E;꼬이밍고|21B;터벅고래|eB;우락고래|eE;가비루사|adB;어써러셔|aB;싸리용|faB;저승갓숭|17E;토오|34E;키키링|0dE;노고고치|0E;대도각참|g8E;위대한엄니|41B;우렁찬꼬리|hdB;사나운버섯|bgB;날개치는머리|7hB;땅을기는날개|61B;모래털가죽|c4B;무쇠바퀴|48B;무쇠보따리|eaB;무쇠손|1cB;무쇠머리|g2B;무쇠독나방|93B;무쇠가시|5cB;드니차|feB;드니꽁|feE;드닐레이브|feE;모으령|7B;타부자고|87E;총지엔|gbL;파오젠|geL;딩루|g4L;위유이|g9L;고동치는달|fgB;무쇠무인|h1B;코라이돈|1fL;미라이돈|cfL;굽이치는물결|afB;무쇠잎새|bdB;과미르|bfE;차데스|b7B;그우린차|b7E;조타구|31L;이야후|3dL;기로치|3hL;오거폰|bL;브리두라스|8fE;과미드라|bfE;꿰뚫는화염|9fB;날뛰는우레|cfB;무쇠암석|5dB;무쇠감투|8dB;테라파고스|0L;복숭악동|37L";
+const TN=["노말","격투","비행","독","땅","바위","벌레","고스트","강철","불꽃","물","풀","전기","에스퍼","얼음","드래곤","악","페어리"];
+const TC=["#9a9a8c","#c03028","#7a8fd8","#a040a0","#c9a24f","#a8902f","#93a81f","#6a5898","#8f8fa8","#e8631f","#3f7fe0","#5aa83a","#e0b400","#e8507a","#5cbcbc","#6838e8","#5a463a","#d870a8"];
+const P=RAW.split(";").map((s,i)=>{const[n,r]=s.split("|");return{no:i+1,name:n,types:[...r.slice(0,-1)].map(c=>parseInt(c,36)),f:r.slice(-1)}});
+// 환경 분류
+const CAT={water:"물가",park:"공원",forest:"숲",mountain:"산",urban:"도심",sports:"체육시설",campus:"대학교",grave:"묘지"};
+const CC={water:"#2f7de1",park:"#3aa845",forest:"#1f6e3a",mountain:"#8a6a3a",urban:"#6b6f7a",sports:"#e07a1f",campus:"#8d4bd6",grave:"#4a3f66"};
+// 타입별 선호 환경 (포켓몬고 생태계 경향 기준의 후보)
+const TH=[["urban","park"],["sports","urban"],["park","water","mountain"],["urban","forest"],["mountain","park"],["mountain"],["forest","park"],["grave","urban"],["urban","campus"],["urban","sports"],["water"],["park","forest"],["campus","urban"],["park","campus"],["water","mountain"],["mountain","water"],["urban","grave"],["park","urban"]];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const chips=ts=>ts.map(t=>`<span class="chip" style="background:${TC[t]}">${TN[t]}</span>`).join("");
+const habOf=p=>[...new Set(p.types.flatMap(t=>TH[t]))];
+
+let mode="poke",sel=null,places=null,here=null,filter=null,map=null,layer=null;
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+// 검색
+const q=$("q"),sug=$("sug");let hi=-1,cur=[];
+function suggest(){const v=q.value.trim();hi=-1;
+ if(!v){sug.innerHTML="";return}
+ const n=+v;cur=P.filter(p=>p.name.includes(v)||p.no===n).sort((a,b)=>(b.name.startsWith(v))-(a.name.startsWith(v))||a.no-b.no).slice(0,12);
+ sug.innerHTML=cur.length?cur.map((p,i)=>`<li role="option" data-i="${i}"><span class="no">No.${p.no}</span><span>${esc(p.name)}</span><span>${chips(p.types)}</span></li>`).join(""):`<li class="muted">찾는 포켓몬이 없어요</li>`}
+q.addEventListener("input",suggest);
+q.addEventListener("keydown",e=>{if(!cur.length)return;
+ if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();hi=(hi+(e.key==="ArrowDown"?1:-1)+cur.length)%cur.length;[...sug.children].forEach((l,i)=>l.classList.toggle("on",i===hi))}
+ if(e.key==="Enter"){e.preventDefault();pick(cur[hi<0?0:hi])}});
+sug.addEventListener("click",e=>{const li=e.target.closest("li[data-i]");if(li)pick(cur[+li.dataset.i])});
+document.addEventListener("click",e=>{if(!e.target.closest(".search"))sug.innerHTML=""});
+
+function pick(p){sel=p;q.value=p.name;sug.innerHTML="";store.set("poke",p.no);filter=null;
+ const h=habOf(p);
+ $("poke").innerHTML=`<div class="poke"><span class="no">No.${p.no}</span><h2>${esc(p.name)}</h2>${chips(p.types)}
+ <p>좋아하는 환경: <b>${h.map(c=>CAT[c]).join(" · ")}</b></p>${h.includes("park")?"":`<p class="muted">공원(둥지 후보)도 함께 보여드려요.</p>`}</div>`;
+ if(places)render();else $("go").focus();}
+
+// 탭
+function tab(m){mode=m;$("t1").setAttribute("aria-selected",m==="poke");$("t2").setAttribute("aria-selected",m==="area");$("p1").hidden=m!=="poke";$("p2").hidden=m!=="area";filter=null;
+ $("go").textContent=places?"다시 찾기":"내 위치로 찾기";render()}
+$("t1").onclick=()=>tab("poke");$("t2").onclick=()=>tab("area");
+
+// 거리·도형
+const R=6371000,rad=d=>d*Math.PI/180;
+function dist(a,b,c,d){const x=rad(d-b)*Math.cos(rad((a+c)/2)),y=rad(c-a);return Math.sqrt(x*x+y*y)*R}
+function nearest(lat,lon,pts){let best=null,bd=1e12;for(const p of pts){const d=dist(lat,lon,p.lat,p.lon);if(d<bd){bd=d;best=p}}return[best,bd]}
+function pip(lat,lon,segs){let c=false;for(const s of segs)for(let i=1;i<s.length;i++){const a=s[i-1],b=s[i];if((a.lat>lat)!==(b.lat>lat)&&lon<(b.lon-a.lon)*(lat-a.lat)/(b.lat-a.lat)+a.lon)c=!c}return c}
+function pointsOf(el){if(el.type==="node")return[{lat:el.lat,lon:el.lon}];
+ if(el.geometry)return el.geometry.filter(Boolean);
+ if(el.members)return el.members.flatMap(m=>m.geometry||(m.lat?[{lat:m.lat,lon:m.lon}]:[])).filter(Boolean);return[]}
+
+function classify(t){
+ const w={river:"하천",stream:"개울",canal:"수로"},nw={reservoir:"저수지",lake:"호수",pond:"연못",river:"하천",basin:"유수지",canal:"수로",oxbow:"호수"};
+ if(t.waterway&&w[t.waterway])return["water",w[t.waterway]];
+ if(t.natural==="water")return["water",nw[t.water]||"호수·연못"];
+ if(t.natural==="beach")return["water","해변"];
+ if(t.natural==="wetland")return["water","습지"];
+ if(t.natural==="peak")return["mountain","산봉우리"+(t.ele?` ${Math.round(t.ele)}m`:"")];
+ if(t.leisure==="park")return["park","공원"];
+ if(t.leisure==="garden")return["park","정원"];
+ if(t.leisure==="nature_reserve")return["forest","자연보호구역"];
+ if(t.landuse==="forest"||t.natural==="wood")return["forest","숲"];
+ if(t.landuse==="meadow")return["park","초원"];
+ if(t.landuse==="cemetery"||t.amenity==="grave_yard")return["grave","묘지"];
+ if(t.shop==="mall")return["urban","쇼핑몰"];
+ if(t.railway==="station")return["urban","역"];
+ if(t.leisure==="stadium")return["sports","경기장"];
+ if(t.leisure==="sports_centre")return["sports","체육시설"];
+ if(t.amenity==="university"||t.amenity==="college")return["campus","대학교"];
+ return null}
+
+const EPS=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"];
+async function overpass(ql){let err;for(const u of EPS){try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(ql),headers:{"Content-Type":"application/x-www-form-urlencoded"}});if(r.ok)return await r.json();err=new Error("HTTP "+r.status)}catch(e){err=e}}throw err}
+
+function locate(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000})})}
+
+async function search(pos){
+ const rd=+$("rad").value,{lat,lon}=pos,A=`(around:${rd},${lat},${lon})`,dy=rd*1.1/111320,dx=dy/Math.cos(rad(lat)),bb=[lat-dy,lon-dx,lat+dy,lon+dx].map(v=>v.toFixed(6)).join(",");
+ $("status").textContent="주변 장소를 찾는 중… (10~30초 걸릴 수 있어요)";$("out").innerHTML="";
+ const ql=`[out:json][timeout:60];(nwr${A}["natural"="water"];way${A}["waterway"~"^(river|stream|canal)$"]["name"];nwr${A}["natural"~"^(beach|wetland)$"];nwr${A}["leisure"~"^(park|garden|nature_reserve)$"];nwr${A}["landuse"~"^(forest|meadow|cemetery)$"]["name"];nwr${A}["natural"="wood"]["name"];node${A}["natural"="peak"];nwr${A}["shop"="mall"];nwr${A}["railway"="station"]["name"];nwr${A}["leisure"~"^(stadium|sports_centre)$"]["name"];nwr${A}["amenity"~"^(university|college|grave_yard)$"];);out tags geom(${bb});`;
+ const qa=`[out:json][timeout:60];is_in(${lat},${lon})->.h;(rel(around:${rd+1500},${lat},${lon})["boundary"="administrative"]["admin_level"~"^(6|7|8)$"];rel(pivot.h)["boundary"="administrative"]["admin_level"~"^(6|7|8)$"];);out tags geom;`;
+ const [d,ad]=await Promise.all([overpass(ql),overpass(qa).catch(()=>({elements:[]}))]);
+ const admins=ad.elements.filter(e=>e.members).map(e=>({lv:+e.tags.admin_level,name:e.tags.name,segs:e.members.filter(m=>m.role!=="inner"&&m.geometry).map(m=>m.geometry.filter(Boolean))})).sort((a,b)=>a.lv-b.lv);
+ const addr=(la,lo,t)=>{const parts=admins.filter(a=>a.lv>=6&&pip(la,lo,a.segs)).map(a=>a.name);
+  const st=t&&(t["addr:street"]?t["addr:street"]+" "+(t["addr:housenumber"]||""):t["addr:full"]);return (parts.join(" ")+(st?" · "+st:"")).trim()||"주소 정보 없음"};
+ const seen=new Map();
+ for(const el of d.elements){const t=el.tags||{},c=classify(t);if(!c)continue;
+  const pts=pointsOf(el);if(!pts.length)continue;
+  const[np,nd]=nearest(lat,lon,pts);if(nd>rd*1.05)continue;
+  const name=t["name:ko"]||t.name||"";
+  const key=name?c[0]+"|"+name:el.type+el.id;
+  const o={cat:c[0],kind:c[1],name:name||`이름 없는 ${c[1]}`,lat:np.lat,lon:np.lon,d:nd,t,inside:el.type==="way"&&pts.length>3&&pip(lat,lon,[pts])};
+  if(o.inside)o.d=0;
+  const old=seen.get(key);if(!old||o.d<old.d)seen.set(key,o)}
+ places=[...seen.values()].sort((a,b)=>a.d-b.d);
+ for(const p of places)p.addr=addr(p.lat,p.lon,p.t);
+ here={lat,lon,rd,addr:addr(lat,lon)};
+ $("status").textContent=`${here.addr} 기준 · 반경 ${rd/1000}km에서 장소 ${places.length}곳을 찾았어요.`;
+ $("go").textContent="다시 찾기";render()}
+
+function km(d){return d<1?"지금 이 안":d<1000?Math.round(d)+"m":(d/1000).toFixed(1)+"km"}
+function links(p){const n=encodeURIComponent(p.name.replace(/,/g," "));
+ return `<a class="k" href="https://map.kakao.com/link/to/${n},${p.lat},${p.lon}" target="_blank" rel="noopener">카카오맵 길찾기</a><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=walking" target="_blank" rel="noopener">구글 길찾기</a><a href="https://map.kakao.com/link/map/${n},${p.lat},${p.lon}" target="_blank" rel="noopener">위치 보기</a>`}
+
+function drawMap(list){if(!window.L){$("map").hidden=true;return}
+ $("map").hidden=false;
+ if(!map){map=L.map("map",{zoomControl:true});L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+  map.on("click",e=>{if(confirmPick)useSpot({lat:e.latlng.lat,lon:e.latlng.lng})})}
+ if(layer)layer.remove();layer=L.layerGroup().addTo(map);
+ if(here){L.circle([here.lat,here.lon],{radius:here.rd,color:"#d8352a",weight:1,fillOpacity:.04}).addTo(layer);
+  L.circleMarker([here.lat,here.lon],{radius:9,color:"#fff",weight:3,fillColor:"#d8352a",fillOpacity:1}).addTo(layer).bindPopup("내 위치")}
+ list.forEach((p,i)=>L.circleMarker([p.lat,p.lon],{radius:7,color:"#fff",weight:2,fillColor:CC[p.cat],fillOpacity:1}).addTo(layer).bindPopup(`<b>${i+1}. ${esc(p.name)}</b><br>${esc(p.kind)} · ${km(p.d)}<br>${esc(p.addr)}`));
+ setTimeout(()=>{map.invalidateSize();if(here)map.setView([here.lat,here.lon],here.rd>2500?13:14)},50)}
+
+function placeList(list){return `<ol class="places">${list.map((p,i)=>`<li><span class="rank">${i+1}</span><div><b>${esc(p.name)}</b> <span class="chip" style="background:${CC[p.cat]}">${esc(p.kind)}</span><div class="meta"><span class="dist">${km(p.d)}</span> · ${esc(p.addr)}</div><div class="meta">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</div></div><div class="links">${links(p)}</div></li>`).join("")}</ol>`}
+
+function render(){const out=$("out");
+ if(!places){drawMapEmpty();return}
+ if(mode==="poke"){
+  if(!sel){out.innerHTML=`<p class="muted">위에서 포켓몬을 검색해 주세요.</p>`;drawMap([]);return}
+  const h=habOf(sel);if(!h.includes("park"))h.push("park");
+  const all=places.filter(p=>h.includes(p.cat));
+  const list=(filter?all.filter(p=>p.cat===filter):all).slice(0,60);
+  out.innerHTML=`<h3>${esc(sel.name)} 서식지 후보 ${all.length}곳</h3><div class="filters"><button data-f="" class="${filter?"":"on"}">전체</button>${h.map(c=>`<button data-f="${c}" class="${filter===c?"on":""}">${CAT[c]} ${all.filter(p=>p.cat===c).length}</button>`).join("")}</div>`+(list.length?placeList(list):`<p class="muted">반경 안에 해당 환경이 없어요. 반경을 넓혀 보세요.</p>`)+(all.length>60?`<p class="muted">가까운 60곳만 보여드려요.</p>`:"");
+  drawMap(list)}
+ else{
+  const near=places.filter(p=>p.d<=Math.min(here.rd,1000));
+  const cnt={};for(const p of near)cnt[p.cat]=(cnt[p.cat]||0)+1;
+  const cats=Object.keys(CAT).filter(c=>cnt[c]).sort((a,b)=>cnt[b]-cnt[a]);const mx=Math.max(1,...cats.map(c=>cnt[c]));
+  const score=t=>TH[t].reduce((s,c,i)=>s+(cnt[c]||0)*(i?0.5:1),0)/TH[t].reduce((s,c,i)=>s+(i?0.5:1),0);
+  const types=TN.map((n,t)=>({t,s:score(t)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s);
+  const tf=filter??types[0]?.t;
+  const mons=tf==null?[]:P.filter(p=>p.f!=="L"&&p.types.includes(+tf)).sort((a,b)=>(a.f==="B"?0:1)-(b.f==="B"?0:1)||a.no-b.no);
+  const at=here.addr;
+  out.innerHTML=`<h3>${esc(at)} 주변 1km 환경</h3>`+(cats.length?`<div class="bars">${cats.map(c=>`<div><span>${CAT[c]}</span><span class="bar" style="width:${cnt[c]/mx*100}%;background:${CC[c]}"></span><span>${cnt[c]}곳</span></div>`).join("")}</div>`:`<p class="muted">1km 안에 분류된 장소가 없어요. 주로 일반 포켓몬(노말 등)이 나오는 지역일 가능성이 커요.</p>`)+
+  (types.length?`<h3>나오기 쉬운 타입</h3><div class="filters">${types.slice(0,8).map(x=>`<button data-f="${x.t}" class="${+tf===x.t?"on":""}">${TN[x.t]}</button>`).join("")}</div>
+  <p class="muted">${TN[tf]} 타입 포켓몬 ${mons.length}종 · 진화 전 모습이 야생에서 더 흔해요. 누르면 가까운 서식지를 찾아요.</p><div class="grid">${mons.map(p=>`<button data-p="${p.no}"><span class="no">No.${p.no}</span><br>${esc(p.name)}</button>`).join("")}</div>`:"")+
+  `<h3>가장 가까운 장소</h3>`+placeList(places.slice(0,15));
+  drawMap(places.slice(0,15))}}
+function drawMapEmpty(){$("out").innerHTML=mode==="poke"&&!sel?"":`<p class="muted">‘내 위치로 찾기’를 눌러 주세요. 처음에 위치 권한을 물어보면 ‘허용’을 눌러 주세요.</p>`}
+
+$("out").addEventListener("click",e=>{const f=e.target.closest("[data-f]");if(f){filter=f.dataset.f===""?null:(mode==="area"?+f.dataset.f:f.dataset.f);render();return}
+ const b=e.target.closest("[data-p]");if(b){tab("poke");pick(P[+b.dataset.p-1]);scrollTo({top:0,behavior:"smooth"})}});
+
+let confirmPick=false;
+async function useSpot(pos){confirmPick=false;store.set("spot",JSON.stringify(pos));try{await search(pos)}catch(e){fail(e)}}
+function fail(e){
+ const v=sel?habOf(sel):["water","park","mountain"],kw={water:"강 호수 저수지",park:"공원",forest:"숲 자연휴양림",mountain:"산",urban:"역 쇼핑몰",sports:"운동장",campus:"대학교",grave:"묘지"};
+ $("status").innerHTML=`<b>주변 장소를 불러오지 못했어요.</b> 이 화면에서 위치나 지도 서버 접속이 막혀 있을 수 있어요. 아래 버튼은 휴대폰 지도 앱에서 내 주변을 바로 검색해요.`;
+ $("out").innerHTML=v.map(c=>`<div class="links" style="margin:8px 0"><b style="align-self:center;min-width:5em">${CAT[c]}</b>${kw[c].split(" ").map(k=>`<a class="k" href="https://m.map.kakao.com/actions/searchView?q=${encodeURIComponent(k)}" target="_blank" rel="noopener">카카오맵 '${k}'</a><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k)}" target="_blank" rel="noopener">구글 '${k}'</a>`).join("")}</div>`).join("");
+ console.log(e)}
+
+$("go").onclick=async()=>{$("status").textContent="위치 확인 중…";
+ let pos;try{pos=await locate()}catch(e){
+  $("status").innerHTML="위치를 가져오지 못했어요. 휴대폰 위치(GPS)를 켜고 권한을 허용해 주세요. 또는 <b>지도에서 내 위치를 눌러</b> 지정할 수 있어요.";
+  if(window.L){here=null;drawMap([]);const s=JSON.parse(store.get("spot")||"null");map.setView(s?[s.lat,s.lon]:[36.1195,128.3446],13);confirmPick=true}else fail(e);return}
+ try{await search(pos)}catch(e){fail(e)}};
+$("rad").onchange=()=>{store.set("rad",$("rad").value);if(here)useSpot({lat:here.lat,lon:here.lon})};
+
+const r0=store.get("rad");if(r0)$("rad").value=r0;
+const p0=+store.get("poke");if(p0&&P[p0-1])pick(P[p0-1]);
+render();
+}
+</script>
+</body>
+</html>
