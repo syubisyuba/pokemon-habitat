@@ -170,7 +170,13 @@ function classify(t){
  return null}
 
 const EPS=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"];
-async function overpass(ql,ms=35000){let err;for(const u of EPS){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(ql),headers:{"Content-Type":"application/x-www-form-urlencoded"},signal:ac.signal});if(r.ok){const j=await r.json();clearTimeout(tm);return j}err=new Error("HTTP "+r.status)}catch(e){err=e}clearTimeout(tm)}throw err}
+const LOG=[];
+async function overpass(ql,ms=35000){const errs=[];for(const u of EPS){const h=new URL(u).host,t0=Date.now(),ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(ql),headers:{"Content-Type":"application/x-www-form-urlencoded"},signal:ac.signal});const tx=await r.text();clearTimeout(tm);
+ if(!r.ok){errs.push(`${h}: HTTP ${r.status} ${tx.replace(/<[^>]*>/g," ").replace(/\s+/g," ").slice(0,120)}`);continue}
+ const j=JSON.parse(tx);if(j.remark&&!j.elements.length){errs.push(`${h}: ${j.remark.slice(0,120)}`);continue}
+ LOG.push(`${h}: 성공 ${((Date.now()-t0)/1000).toFixed(1)}초, ${j.elements.length}개`);return j}
+ catch(e){clearTimeout(tm);errs.push(`${h}: ${e.name==="AbortError"?"시간 초과":e.message} (${((Date.now()-t0)/1000).toFixed(1)}초)`)}}
+ LOG.push(...errs);const e=new Error(errs.join(" / "));e.diag=errs;throw e}
 
 function locate(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000})})}
 
@@ -250,7 +256,7 @@ function fail(e){
  const v=sel?habOf(sel):["water","park","mountain"],kw={water:"강 호수 저수지",park:"공원",forest:"숲 자연휴양림",mountain:"산",urban:"역 쇼핑몰",sports:"운동장",campus:"대학교",grave:"묘지"};
  $("status").innerHTML=`<b>주변 장소를 불러오지 못했어요.</b> 이 화면에서 위치나 지도 서버 접속이 막혀 있을 수 있어요. <a href="https://syubisyuba.github.io/pokemon-habitat/" target="_blank" rel="noopener"><b>전체 기능 버전 열기</b></a> · 아래 버튼은 휴대폰 지도 앱에서 내 주변을 바로 검색해요.`;
  $("out").innerHTML=v.map(c=>`<div class="links" style="margin:8px 0"><b style="align-self:center;min-width:5em">${CAT[c]}</b>${kw[c].split(" ").map(k=>`<a class="k" href="https://m.map.kakao.com/actions/searchView?q=${encodeURIComponent(k)}" target="_blank" rel="noopener">카카오맵 '${k}'</a><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k)}" target="_blank" rel="noopener">구글 '${k}'</a>`).join("")}</div>`).join("");
- $("status").insertAdjacentHTML("beforeend",`<br><span class="muted">(${esc(e&&e.name==="AbortError"?"지도 서버가 너무 느려요. 반경을 1km로 줄이거나 잠시 뒤 다시 눌러 주세요":e&&e.message||e)})</span>`);console.log(e)}
+ $("status").insertAdjacentHTML("beforeend",`<div class="warn" style="margin-top:8px;font-size:13px"><b>오류 내용 (캡처해서 보내 주세요)</b><br>${(e&&e.diag||[String(e&&e.message||e)]).map(esc).join("<br>")}</div>`);console.log(e)}
 
 $("go").onclick=async()=>{$("status").textContent="위치 확인 중…";
  let pos;try{pos=await locate()}catch(e){
