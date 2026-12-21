@@ -11,20 +11,16 @@ def nm(r):
     return c.get('ko') or n.get('primary') or ''
 feats=[]
 def add(cat,kind,name,g):
-    g=g.simplify(0.0003) if g.geom_type!='Point' else g
-    if g.geom_type=='Point': pts=[g.coords[0]]
-    else:
-        pts=[]
-        geoms=getattr(g,'geoms',[g])
-        for x in geoms:
-            if x.geom_type=='Polygon': pts+=list(x.exterior.coords)
-            elif x.geom_type in('LineString','LinearRing'): pts+=list(x.coords)
-            elif x.geom_type=='Point': pts+=[x.coords[0]]
-    if not pts: return
-    flat=[]
-    k=5 if len(pts)==1 else 4
-    for lo,la in pts: flat+= [round(la,k),round(lo,k)]
-    feats.append([cat,kind,name,flat])
+    if g.geom_type!='Point': g=g.simplify(0.0003)
+    rings=[];typ='.'
+    for x in getattr(g,'geoms',[g]):
+        if x.geom_type=='Polygon': rings.append(list(x.exterior.coords));typ='P'
+        elif x.geom_type in('LineString','LinearRing'): rings.append(list(x.coords));typ='L'
+        elif x.geom_type=='Point': rings.append([x.coords[0]])
+    rings=[r for r in rings if r]
+    if not rings: return
+    k=5 if typ=='.' else 4
+    feats.append([cat,kind,name,[[c for lo,la in r for c in (round(la,k),round(lo,k))] for r in rings],typ])
 WK={'reservoir':'저수지','pond':'연못','river':'하천','stream':'개울','lake':'호수','canal':'수로','drain':'수로','ditch':'수로','spring':'샘','waterfall':'폭포','water':'물가'}
 for r in L('water'):
     c,s,n=r['class'],r['subtype'],nm(r)
@@ -47,7 +43,7 @@ for r in L('land_use'):
     elif c=='university': add('campus','대학교',n,g())
     elif c=='stadium' or (c=='pitch' and n): add('sports','경기장' if c=='stadium' else '운동장',n,g())
     elif c=='nature_reserve': add('forest','자연보호구역',n,g())
-PC={'park':('park','공원'),'dog_park':('park','공원'),'garden':('park','정원'),'national_park':('forest','국립공원'),'nature_reserve':('forest','자연보호구역'),'forest':('forest','숲'),'mountain':('mountain','산'),'lake':('water','호수'),'river':('water','하천'),'waterfall':('water','폭포'),'train_station':('urban','역'),'shopping_mall':('urban','쇼핑몰'),'college_university':('campus','대학교'),'stadium_arena':('sports','경기장'),'cemetery':('grave','묘지'),'amusement_park':('urban','놀이공원')}
+PC={'park':('park','공원'),'dog_park':('park','공원'),'garden':('park','정원'),'nature_reserve':('forest','자연보호구역'),'forest':('forest','숲'),'mountain':('mountain','산'),'lake':('water','호수'),'river':('water','하천'),'waterfall':('water','폭포'),'train_station':('urban','역'),'shopping_mall':('urban','쇼핑몰'),'college_university':('campus','대학교'),'stadium_arena':('sports','경기장'),'cemetery':('grave','묘지'),'amusement_park':('urban','놀이공원')}
 addrs=[]
 for r in L('place'):
     n=r['names']['primary'] if r['names'] else ''
