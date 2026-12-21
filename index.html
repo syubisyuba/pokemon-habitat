@@ -244,7 +244,7 @@ let confirmPick=false;
 async function useSpot(pos){confirmPick=false;store.set("spot",JSON.stringify(pos));try{await search(pos)}catch(e){fail(e)}}
 function fail(e){
  const v=sel?habOf(sel):["water","park","mountain"],kw={water:"강 호수 저수지",park:"공원",forest:"숲 자연휴양림",mountain:"산",urban:"역 쇼핑몰",sports:"운동장",campus:"대학교",grave:"묘지"};
- $("status").innerHTML=`<b>주변 장소를 불러오지 못했어요.</b> 이 화면에서 위치나 지도 서버 접속이 막혀 있을 수 있어요. 아래 버튼은 휴대폰 지도 앱에서 내 주변을 바로 검색해요.`;
+ $("status").innerHTML=`<b>주변 장소를 불러오지 못했어요.</b> 이 화면에서 위치나 지도 서버 접속이 막혀 있을 수 있어요. <a href="https://syubisyuba.github.io/pokemon-habitat/" target="_blank" rel="noopener"><b>전체 기능 버전 열기</b></a> · 아래 버튼은 휴대폰 지도 앱에서 내 주변을 바로 검색해요.`;
  $("out").innerHTML=v.map(c=>`<div class="links" style="margin:8px 0"><b style="align-self:center;min-width:5em">${CAT[c]}</b>${kw[c].split(" ").map(k=>`<a class="k" href="https://m.map.kakao.com/actions/searchView?q=${encodeURIComponent(k)}" target="_blank" rel="noopener">카카오맵 '${k}'</a><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k)}" target="_blank" rel="noopener">구글 '${k}'</a>`).join("")}</div>`).join("");
  console.log(e)}
 
