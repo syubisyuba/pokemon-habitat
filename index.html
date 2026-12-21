@@ -93,7 +93,7 @@ footer{padding:20px 16px 32px;color:var(--sub);font-size:13px}
 <div id="map" hidden></div>
 <div id="out"></div>
 </main>
-<footer class="wrap">지도·장소 데이터 © OpenStreetMap 기여자 · 포켓몬 이름 데이터 PokéAPI · 비공식 팬 도구이며 게임사와 관계없어요.</footer>
+<footer class="wrap">지도·장소 데이터 © OpenStreetMap 기여자, Overture Maps Foundation · 포켓몬 이름 데이터 PokéAPI · 비공식 팬 도구이며 게임사와 관계없어요.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -187,7 +187,28 @@ async function overpass(ql,ms=40000,onTry){const errs=[];
 
 function locate(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000})})}
 
+let LOCAL=null;
+async function loadLocal(){if(!LOCAL){const r=await fetch("gumi.json");if(!r.ok)throw new Error("지역 데이터 HTTP "+r.status);LOCAL=await r.json()}return LOCAL}
+const inLocal=(lat,lon)=>lat>35.99&&lat<36.34&&lon>128.14&&lon<128.56;
+async function searchLocal(pos){
+ const rd=+$("rad").value,{lat,lon}=pos;$("status").textContent="구미 지역 데이터에서 찾는 중…";
+ const D=await loadLocal(),toPts=a=>{const o=[];for(let i=0;i<a.length;i+=2)o.push({lat:a[i],lon:a[i+1]});return o};
+ const cty=D.c.map(([n,polys])=>({n,segs:polys.map(toPts)}));
+ const addr=(la,lo,area)=>{const c=cty.find(x=>pip(la,lo,x.segs));let best=null,bd=1e12;for(let i=0;i<D.a.length;i+=3){if(area&&!/(동|읍|면|리) /.test(D.a[i+2]))continue;const d=dist(la,lo,D.a[i],D.a[i+1]);if(d<bd){bd=d;best=D.a[i+2]}}
+  let a="";if(best&&bd<400&&!area)a=best+" 부근";else if(best&&bd<2000){const m=best.match(/\S+(동|읍|면|리)(?=\s|$)/);a=m?m[0]+" 일대":""}
+  if(c&&!a.startsWith(c.n))a=c.n+" "+a;return a.trim()||"주소 정보 없음"};
+ const seen=new Map();
+ for(const[cat,kind,name,flat]of D.f){const pts=toPts(flat);const[np,nd]=nearest(lat,lon,pts);if(nd>rd)continue;
+  const inside=pts.length>3&&pts[0].lat===pts[pts.length-1].lat&&pts[0].lon===pts[pts.length-1].lon&&pip(lat,lon,[pts]);
+  const o={cat,kind,name:name||`이름 없는 ${kind}`,lat:np.lat,lon:np.lon,d:inside?0:nd};
+  const key=name?cat+"|"+name:cat+flat.slice(0,2).join();const old=seen.get(key);if(!old||o.d<old.d)seen.set(key,o)}
+ places=[...seen.values()].sort((a,b)=>a.d-b.d);for(const p of places)p.addr=addr(p.lat,p.lon);
+ here={lat,lon,rd,addr:addr(lat,lon,true)};
+ $("status").textContent=`${here.addr} 기준 · 반경 ${rd/1000}km에서 장소 ${places.length}곳을 찾았어요.`;
+ $("go").textContent="다시 찾기";render()}
+
 async function search(pos){
+ if(inLocal(pos.lat,pos.lon)){try{return await searchLocal(pos)}catch(e){console.log(e)}}
  const rd=+$("rad").value,{lat,lon}=pos,A=`(around:${rd},${lat},${lon})`,dy=rd*1.1/111320,dx=dy/Math.cos(rad(lat)),bb=[lat-dy,lon-dx,lat+dy,lon+dx].map(v=>v.toFixed(6)).join(",");
  $("status").textContent="주변 장소를 찾는 중… (10~30초 걸릴 수 있어요)";$("out").innerHTML="";
  const ql=`[out:json][timeout:30];(nwr${A}["natural"="water"];way${A}["waterway"~"^(river|stream|canal)$"]["name"];nwr${A}["natural"~"^(beach|wetland)$"];);out geom(${bb});(nwr${A}["leisure"~"^(park|garden|nature_reserve)$"];nwr${A}["landuse"~"^(forest|meadow|cemetery)$"]["name"];nwr${A}["natural"="wood"]["name"];node${A}["natural"="peak"];nwr${A}["shop"="mall"];nwr${A}["railway"="station"]["name"];nwr${A}["leisure"~"^(stadium|sports_centre)$"]["name"];nwr${A}["amenity"~"^(university|college|grave_yard)$"];);out tags center;`;
