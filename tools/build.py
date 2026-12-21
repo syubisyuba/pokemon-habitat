@@ -22,7 +22,8 @@ def add(cat,kind,name,g):
             elif x.geom_type=='Point': pts+=[x.coords[0]]
     if not pts: return
     flat=[]
-    for lo,la in pts: flat+= [round(la,5),round(lo,5)]
+    k=5 if len(pts)==1 else 4
+    for lo,la in pts: flat+= [round(la,k),round(lo,k)]
     feats.append([cat,kind,name,flat])
 WK={'reservoir':'저수지','pond':'연못','river':'하천','stream':'개울','lake':'호수','canal':'수로','drain':'수로','ditch':'수로','spring':'샘','waterfall':'폭포','water':'물가'}
 for r in L('water'):
@@ -64,7 +65,7 @@ for r in L('division_area'):
         g=wkb.loads(r['geometry']).simplify(0.002)
         polys=getattr(g,'geoms',[g])
         cty.append([nm(r),[[c for lo,la in pg.exterior.coords for c in (round(la,4),round(lo,4))] for pg in polys]])
-out={'bbox':[35.97,128.12,36.36,128.58],'src':'Overture Maps 2026-12-16 (OpenStreetMap 기반)','f':feats,'a':addrs,'c':cty}
+out={'bbox':[35.93,128.05,36.50,128.65],'src':'Overture Maps 2026-12-16 (OpenStreetMap 기반)','f':feats,'a':addrs,'c':cty}
 s=json.dumps(out,ensure_ascii=False,separators=(',',':'))
 open('/home/user/pokemon-habitat/gumi.json','w').write(s)
 import collections;print(len(s),len(feats),len(addrs)//3,collections.Counter(f[0] for f in feats))
