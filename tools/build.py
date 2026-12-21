@@ -61,7 +61,25 @@ for r in L('division_area'):
         g=wkb.loads(r['geometry']).simplify(0.002)
         polys=getattr(g,'geoms',[g])
         cty.append([nm(r),[[c for lo,la in pg.exterior.coords for c in (round(la,4),round(lo,4))] for pg in polys]])
-out={'bbox':[35.93,128.05,36.50,128.65],'src':'Overture Maps 2026-12-16 (OpenStreetMap 기반)','f':feats,'a':addrs,'c':cty}
+spots=[]
+def sp(g,name,kind):
+    p=g if g.geom_type=='Point' else g.representative_point()
+    spots.append([round(p.y,5),round(p.x,5),name or '',kind])
+SPC={'christian_place_of_worship':'교회','buddhist_place_of_worship':'사찰','place_of_worship':'종교시설','historic_site':'유적·기념물','monument':'기념비','museum':'박물관','library':'도서관','art_gallery':'미술관','cultural_center':'문화센터','campground':'야영장','recreational_trail_or_path':'산책로','playground':'놀이터','community_center':'마을회관','arts_and_entertainment':'문화시설','amusement_park':'놀이공원','science_attraction':'과학관','park':'공원 표지'}
+for r in L('place'):
+    n=r['names']['primary'] if r['names'] else ''
+    if r['basic_category'] in SPC and n and H.search(n): sp(wkb.loads(r['geometry']),n,SPC[r['basic_category']])
+IC={'information':'안내판','viewpoint':'전망대','fountain':'분수','artwork':'조형물','bell_tower':'종탑','camp_site':'야영장','shelter':'쉼터'}
+for r in L('infrastructure'):
+    if r['class'] in IC: sp(wkb.loads(r['geometry']),nm(r),IC[r['class']])
+for r in L('land_use'):
+    c=r['class']
+    if c=='religious' and nm(r): sp(wkb.loads(r['geometry']),nm(r),'사찰·교회')
+    elif c=='playground': sp(wkb.loads(r['geometry']),nm(r),'놀이터')
+    elif c=='plaza': sp(wkb.loads(r['geometry']),nm(r),'광장')
+for r in L('land'):
+    if r['class']=='peak' and nm(r) and H.search(nm(r)) and nm(r)!='삼각점': sp(wkb.loads(r['geometry']),nm(r),'산 정상')
+out={'s':spots,'bbox':[35.93,128.05,36.50,128.65],'src':'Overture Maps 2026-12-16 (OpenStreetMap 기반)','f':feats,'a':addrs,'c':cty}
 s=json.dumps(out,ensure_ascii=False,separators=(',',':'))
 open('/home/user/pokemon-habitat/gumi.json','w').write(s)
-import collections;print(len(s),len(feats),len(addrs)//3,collections.Counter(f[0] for f in feats))
+import collections;print(len(spots),len(s),len(feats),len(addrs)//3,collections.Counter(f[0] for f in feats))

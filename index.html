@@ -93,7 +93,7 @@ footer{padding:20px 16px 32px;color:var(--sub);font-size:13px}
 <div id="map" hidden></div>
 <div id="out"></div>
 </main>
-<footer class="wrap">지도·장소 데이터 © OpenStreetMap 기여자, Overture Maps Foundation · 포켓몬 이름 데이터 PokéAPI · 비공식 팬 도구이며 게임사와 관계없어요. · 버전 6</footer>
+<footer class="wrap">지도·장소 데이터 © OpenStreetMap 기여자, Overture Maps Foundation · 포켓몬 이름 데이터 PokéAPI · 비공식 팬 도구이며 게임사와 관계없어요. · 버전 7</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -112,7 +112,7 @@ const $=id=>document.getElementById(id);
 const chips=ts=>ts.map(t=>`<span class="chip" style="background:${TC[t]}">${TN[t]}</span>`).join("");
 const habOf=p=>[...new Set(p.types.flatMap(t=>TH[t]))];
 
-let mode="poke",sel=null,places=null,here=null,filter=null,map=null,layer=null;
+let curSpots=[],mode="poke",sel=null,places=null,here=null,filter=null,map=null,layer=null;
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 // 검색
@@ -188,7 +188,7 @@ async function overpass(ql,ms=40000,onTry){const errs=[];
 function locate(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000})})}
 
 let LOCAL=null;
-async function loadLocal(){if(!LOCAL){const r=await fetch("gumi.json?v=6");if(!r.ok)throw new Error("지역 데이터 HTTP "+r.status);LOCAL=await r.json()}return LOCAL}
+async function loadLocal(){if(!LOCAL){const r=await fetch("gumi.json?v=7");if(!r.ok)throw new Error("지역 데이터 HTTP "+r.status);LOCAL=await r.json()}return LOCAL}
 const inLocal=(lat,lon)=>lat>35.95&&lat<36.48&&lon>128.07&&lon<128.63;
 async function searchLocal(pos){
  const rd=+$("rad").value,{lat,lon}=pos;$("status").textContent="구미 지역 데이터에서 찾는 중…";
@@ -204,6 +204,10 @@ async function searchLocal(pos){
   const key=name?cat+"|"+name:cat+rs[0].slice(0,2).join();const old=seen.get(key);
   if(old&&name){old.rings=old.rings.concat(rings);if(o.d<old.d)Object.assign(old,{lat:o.lat,lon:o.lon,d:o.d})}else if(!old)seen.set(key,o)}
  places=[...seen.values()].sort((a,b)=>a.d-b.d);for(const p of places)p.addr=addr(p.lat,p.lon);
+ const sps=[];for(let i=0;i<D.s.length;i++){const[a,o,n,k]=D.s[i];const d=dist(lat,lon,a,o);if(d<=rd+300)sps.push({lat:a,lon:o,name:n||k,kind:k,d,id:i})}
+ for(const p of places){if(!p.rings||p.typ===".")continue;
+  p.spots=sps.filter(q=>p.typ==="P"?pip(q.lat,q.lon,p.rings):p.rings.some(r=>r.some(v=>dist(q.lat,q.lon,v.lat,v.lon)<80))).sort((a,b)=>a.d-b.d)}
+ for(const q of sps)q.addr=addr(q.lat,q.lon);
  here={lat,lon,rd,addr:addr(lat,lon,true)};
  $("status").textContent=`${here.addr} 기준 · 반경 ${rd/1000}km에서 장소 ${places.length}곳을 찾았어요.`;
  $("go").textContent="다시 찾기";render()}
@@ -252,19 +256,22 @@ function drawMap(list){if(!window.L){$("map").hidden=true;return}
   L.circleMarker([here.lat,here.lon],{radius:9,color:"#fff",weight:3,fillColor:"#d8352a",fillOpacity:1}).addTo(layer).bindPopup("내 위치")}
  list.forEach(p=>{if(!p.rings||p.typ===".")return;const st={color:CC[p.cat],weight:p.typ==="L"?4:1.5,opacity:.9,fillOpacity:.22};
   (p.typ==="P"?L.polygon(p.rings.map(r=>r.map(q=>[q.lat,q.lon])),st):L.polyline(p.rings.map(r=>r.map(q=>[q.lat,q.lon])),st)).addTo(layer).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.kind)} · ${km(p.d)}`)});
+ curSpots.forEach((q,i)=>L.marker([q.lat,q.lon],{icon:L.divIcon({className:"",html:`<div style="background:#ffcb05;border:2px solid #23252b;border-radius:8px;width:24px;height:24px;font:700 13px/20px sans-serif;text-align:center;color:#23252b">${i+1}</div>`,iconSize:[24,24],iconAnchor:[12,12]})}).addTo(layer).bindPopup(`<b>${esc(q.name)}</b><br>${esc(q.kind)} · ${km(q.d)}`));
  list.forEach((p,i)=>L.circleMarker([p.lat,p.lon],{radius:7,color:"#fff",weight:2,fillColor:CC[p.cat],fillOpacity:1}).addTo(layer).bindPopup(`<b>${i+1}. ${esc(p.name)}</b><br>${esc(p.kind)} · ${km(p.d)}<br>${esc(p.addr)}`));
  setTimeout(()=>{map.invalidateSize();if(here)map.setView([here.lat,here.lon],here.rd>2500?13:14)},50)}
 
-function placeList(list){return `<ol class="places">${list.map((p,i)=>`<li><span class="rank">${i+1}</span><div><b>${esc(p.name)}</b> <span class="chip" style="background:${CC[p.cat]}">${esc(p.kind)}</span><div class="meta"><span class="dist">${km(p.d)}</span> · ${esc(p.addr)}</div><div class="meta">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</div></div><div class="links">${links(p)}</div></li>`).join("")}</ol>`}
+function placeList(list){return `<ol class="places">${list.map((p,i)=>`<li><span class="rank">${i+1}</span><div><b>${esc(p.name)}</b> <span class="chip" style="background:${CC[p.cat]}">${esc(p.kind)}</span><div class="meta"><span class="dist">${km(p.d)}</span> · ${esc(p.addr)}</div><div class="meta">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.spots&&p.spots.length?` · 안에 가 볼 지점 ${p.spots.length}곳`:""}</div></div><div class="links">${links(p)}</div></li>`).join("")}</ol>`}
 
 function render(){const out=$("out");
  if(!places){drawMapEmpty();return}
- if(mode==="poke"){
+ curSpots=[];if(mode==="poke"){
   if(!sel){out.innerHTML=`<p class="muted">위에서 포켓몬을 검색해 주세요.</p>`;drawMap([]);return}
   const h=habOf(sel);if(!h.includes("park"))h.push("park");
   const all=places.filter(p=>h.includes(p.cat));
   const list=(filter?all.filter(p=>p.cat===filter):all).slice(0,60);
-  out.innerHTML=`<h3>${esc(sel.name)} 서식지 후보 ${all.length}곳</h3><div class="filters"><button data-f="" class="${filter?"":"on"}">전체</button>${h.map(c=>`<button data-f="${c}" class="${filter===c?"on":""}">${CAT[c]} ${all.filter(p=>p.cat===c).length}</button>`).join("")}</div>`+(list.length?placeList(list):`<p class="muted">반경 안에 해당 환경이 없어요. 반경을 넓혀 보세요.</p>`)+(all.length>60?`<p class="muted">가까운 60곳만 보여드려요.</p>`:"");
+  const sm=new Map();for(const p of all)for(const q of p.spots||[])if(!sm.has(q.id))sm.set(q.id,{...q,area:p});
+  const spl=[...sm.values()].sort((a,b)=>a.d-b.d).slice(0,10);curSpots=spl;
+  out.innerHTML=(spl.length?`<h3>가 볼 지점 (스탑 후보)</h3><p class="muted">서식지 안에 있는 정자·안내판·전망대·사찰·기념물 같은 곳이에요. 이런 곳에 포켓스탑이 생기는 경우가 많지만, 실제 스탑인지는 게임에서 확인해 주세요.</p><ol class="places">${spl.map((q,i)=>`<li><span class="rank" style="color:#b8860b">${i+1}</span><div><b>${esc(q.name)}</b> <span class="chip" style="background:#b8860b">${esc(q.kind)}</span><div class="meta"><span class="dist">${km(q.d)}</span> · ${esc(q.area.name)} 안 · ${esc(q.addr)}</div></div><div class="links">${links(q)}</div></li>`).join("")}</ol>`:"")+`<h3>${esc(sel.name)} 서식지 후보 ${all.length}곳</h3><div class="filters"><button data-f="" class="${filter?"":"on"}">전체</button>${h.map(c=>`<button data-f="${c}" class="${filter===c?"on":""}">${CAT[c]} ${all.filter(p=>p.cat===c).length}</button>`).join("")}</div>`+(list.length?placeList(list):`<p class="muted">반경 안에 해당 환경이 없어요. 반경을 넓혀 보세요.</p>`)+(all.length>60?`<p class="muted">가까운 60곳만 보여드려요.</p>`:"");
   drawMap(list)}
  else{
   const near=places.filter(p=>p.d<=Math.min(here.rd,1000));
