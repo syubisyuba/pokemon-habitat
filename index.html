@@ -145,6 +145,7 @@ function dist(a,b,c,d){const x=rad(d-b)*Math.cos(rad((a+c)/2)),y=rad(c-a);return
 function nearest(lat,lon,pts){let best=null,bd=1e12;for(const p of pts){const d=dist(lat,lon,p.lat,p.lon);if(d<bd){bd=d;best=p}}return[best,bd]}
 function pip(lat,lon,segs){let c=false;for(const s of segs)for(let i=1;i<s.length;i++){const a=s[i-1],b=s[i];if((a.lat>lat)!==(b.lat>lat)&&lon<(b.lon-a.lon)*(lat-a.lat)/(b.lat-a.lat)+a.lon)c=!c}return c}
 function pointsOf(el){if(el.type==="node")return[{lat:el.lat,lon:el.lon}];
+ if(el.center)return[el.center];
  if(el.geometry)return el.geometry.filter(Boolean);
  if(el.members)return el.members.flatMap(m=>m.geometry||(m.lat?[{lat:m.lat,lon:m.lon}]:[])).filter(Boolean);return[]}
 
@@ -169,23 +170,25 @@ function classify(t){
  return null}
 
 const EPS=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"];
-async function overpass(ql){let err;for(const u of EPS){try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(ql),headers:{"Content-Type":"application/x-www-form-urlencoded"}});if(r.ok)return await r.json();err=new Error("HTTP "+r.status)}catch(e){err=e}}throw err}
+async function overpass(ql,ms=35000){let err;for(const u of EPS){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(ql),headers:{"Content-Type":"application/x-www-form-urlencoded"},signal:ac.signal});if(r.ok){const j=await r.json();clearTimeout(tm);return j}err=new Error("HTTP "+r.status)}catch(e){err=e}clearTimeout(tm)}throw err}
 
 function locate(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000})})}
 
 async function search(pos){
  const rd=+$("rad").value,{lat,lon}=pos,A=`(around:${rd},${lat},${lon})`,dy=rd*1.1/111320,dx=dy/Math.cos(rad(lat)),bb=[lat-dy,lon-dx,lat+dy,lon+dx].map(v=>v.toFixed(6)).join(",");
  $("status").textContent="주변 장소를 찾는 중… (10~30초 걸릴 수 있어요)";$("out").innerHTML="";
- const ql=`[out:json][timeout:60];(nwr${A}["natural"="water"];way${A}["waterway"~"^(river|stream|canal)$"]["name"];nwr${A}["natural"~"^(beach|wetland)$"];nwr${A}["leisure"~"^(park|garden|nature_reserve)$"];nwr${A}["landuse"~"^(forest|meadow|cemetery)$"]["name"];nwr${A}["natural"="wood"]["name"];node${A}["natural"="peak"];nwr${A}["shop"="mall"];nwr${A}["railway"="station"]["name"];nwr${A}["leisure"~"^(stadium|sports_centre)$"]["name"];nwr${A}["amenity"~"^(university|college|grave_yard)$"];);out tags geom(${bb});`;
- const qa=`[out:json][timeout:60];is_in(${lat},${lon})->.h;(rel(around:${rd+1500},${lat},${lon})["boundary"="administrative"]["admin_level"~"^(6|7|8)$"];rel(pivot.h)["boundary"="administrative"]["admin_level"~"^(6|7|8)$"];);out tags geom;`;
- const [d,ad]=await Promise.all([overpass(ql),overpass(qa).catch(()=>({elements:[]}))]);
+ const ql=`[out:json][timeout:30];(nwr${A}["natural"="water"];way${A}["waterway"~"^(river|stream|canal)$"]["name"];nwr${A}["natural"~"^(beach|wetland)$"];);out geom(${bb});(nwr${A}["leisure"~"^(park|garden|nature_reserve)$"];nwr${A}["landuse"~"^(forest|meadow|cemetery)$"]["name"];nwr${A}["natural"="wood"]["name"];node${A}["natural"="peak"];nwr${A}["shop"="mall"];nwr${A}["railway"="station"]["name"];nwr${A}["leisure"~"^(stadium|sports_centre)$"]["name"];nwr${A}["amenity"~"^(university|college|grave_yard)$"];);out tags center;`;
+ const qa=`[out:json][timeout:25];rel(around:${rd},${lat},${lon})["boundary"="administrative"]["admin_level"="8"];out geom;is_in(${lat},${lon})->.h;area.h["admin_level"~"^(6|7)$"];out tags;`;
+ const t0=Date.now(),tick=setInterval(()=>{$("status").textContent=`주변 장소를 찾는 중… ${Math.round((Date.now()-t0)/1000)}초`},1000);
+ let d,ad;try{[d,ad]=await Promise.all([overpass(ql),overpass(qa,25000).catch(()=>({elements:[]}))])}finally{clearInterval(tick)}
+ const city=ad.elements.filter(e=>e.type==="area").sort((a,b)=>a.tags.admin_level-b.tags.admin_level).map(e=>e.tags.name).join(" ");
  const admins=ad.elements.filter(e=>e.members).map(e=>({lv:+e.tags.admin_level,name:e.tags.name,segs:e.members.filter(m=>m.role!=="inner"&&m.geometry).map(m=>m.geometry.filter(Boolean))})).sort((a,b)=>a.lv-b.lv);
- const addr=(la,lo,t)=>{const parts=admins.filter(a=>a.lv>=6&&pip(la,lo,a.segs)).map(a=>a.name);
+ const addr=(la,lo,t)=>{const parts=[city,...admins.filter(a=>pip(la,lo,a.segs)).map(a=>a.name)].filter(Boolean);
   const st=t&&(t["addr:street"]?t["addr:street"]+" "+(t["addr:housenumber"]||""):t["addr:full"]);return (parts.join(" ")+(st?" · "+st:"")).trim()||"주소 정보 없음"};
  const seen=new Map();
  for(const el of d.elements){const t=el.tags||{},c=classify(t);if(!c)continue;
   const pts=pointsOf(el);if(!pts.length)continue;
-  const[np,nd]=nearest(lat,lon,pts);if(nd>rd*1.05)continue;
+  const[np,nd]=nearest(lat,lon,pts);if(nd>rd*(el.center?1.6:1.05))continue;
   const name=t["name:ko"]||t.name||"";
   const key=name?c[0]+"|"+name:el.type+el.id;
   const o={cat:c[0],kind:c[1],name:name||`이름 없는 ${c[1]}`,lat:np.lat,lon:np.lon,d:nd,t,inside:el.type==="way"&&pts.length>3&&pip(lat,lon,[pts])};
@@ -247,7 +250,7 @@ function fail(e){
  const v=sel?habOf(sel):["water","park","mountain"],kw={water:"강 호수 저수지",park:"공원",forest:"숲 자연휴양림",mountain:"산",urban:"역 쇼핑몰",sports:"운동장",campus:"대학교",grave:"묘지"};
  $("status").innerHTML=`<b>주변 장소를 불러오지 못했어요.</b> 이 화면에서 위치나 지도 서버 접속이 막혀 있을 수 있어요. <a href="https://syubisyuba.github.io/pokemon-habitat/" target="_blank" rel="noopener"><b>전체 기능 버전 열기</b></a> · 아래 버튼은 휴대폰 지도 앱에서 내 주변을 바로 검색해요.`;
  $("out").innerHTML=v.map(c=>`<div class="links" style="margin:8px 0"><b style="align-self:center;min-width:5em">${CAT[c]}</b>${kw[c].split(" ").map(k=>`<a class="k" href="https://m.map.kakao.com/actions/searchView?q=${encodeURIComponent(k)}" target="_blank" rel="noopener">카카오맵 '${k}'</a><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(k)}" target="_blank" rel="noopener">구글 '${k}'</a>`).join("")}</div>`).join("");
- console.log(e)}
+ $("status").insertAdjacentHTML("beforeend",`<br><span class="muted">(${esc(e&&e.name==="AbortError"?"지도 서버가 너무 느려요. 반경을 1km로 줄이거나 잠시 뒤 다시 눌러 주세요":e&&e.message||e)})</span>`);console.log(e)}
 
 $("go").onclick=async()=>{$("status").textContent="위치 확인 중…";
  let pos;try{pos=await locate()}catch(e){
