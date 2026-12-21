@@ -169,14 +169,21 @@ function classify(t){
  if(t.amenity==="university"||t.amenity==="college")return["campus","대학교"];
  return null}
 
-const EPS=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"];
+const EPS=["https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter","https://overpass.private.coffee/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const LOG=[];
-async function overpass(ql,ms=35000){const errs=[];for(const u of EPS){const h=new URL(u).host,t0=Date.now(),ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(ql),headers:{"Content-Type":"application/x-www-form-urlencoded"},signal:ac.signal});const tx=await r.text();clearTimeout(tm);
- if(!r.ok){errs.push(`${h}: HTTP ${r.status} ${tx.replace(/<[^>]*>/g," ").replace(/\s+/g," ").slice(0,120)}`);continue}
- const j=JSON.parse(tx);if(j.remark&&!j.elements.length){errs.push(`${h}: ${j.remark.slice(0,120)}`);continue}
- LOG.push(`${h}: 성공 ${((Date.now()-t0)/1000).toFixed(1)}초, ${j.elements.length}개`);return j}
- catch(e){clearTimeout(tm);errs.push(`${h}: ${e.name==="AbortError"?"시간 초과":e.message} (${((Date.now()-t0)/1000).toFixed(1)}초)`)}}
- LOG.push(...errs);const e=new Error(errs.join(" / "));e.diag=errs;throw e}
+async function overpass(ql,ms=40000,onTry){const errs=[];
+ const plain=t=>t.replace(/<[^>]*>/g," ").replace(/\s+/g," ").replace(/^.*?(Error|error|remark)/,"$1").slice(0,160);
+ for(let round=0;round<3;round++){
+  for(const u of EPS){const h=new URL(u).host,t0=Date.now(),ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms);onTry&&onTry(h,round);
+   try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(ql),headers:{"Content-Type":"application/x-www-form-urlencoded"},signal:ac.signal});const tx=await r.text();clearTimeout(tm);
+    if(!r.ok){errs.push(`${h}: HTTP ${r.status} ${plain(tx)}`);continue}
+    let j;try{j=JSON.parse(tx)}catch(e){errs.push(`${h}: ${plain(tx)}`);continue}
+    if(j.remark&&!j.elements.length){errs.push(`${h}: ${j.remark.slice(0,160)}`);continue}
+    return j}
+   catch(e){clearTimeout(tm);errs.push(`${h}: ${e.name==="AbortError"?"시간 초과":e.message} (${((Date.now()-t0)/1000).toFixed(1)}초)`)}}
+  await sleep(4000*(round+1))}
+ const e=new Error(errs.join(" / "));e.diag=errs.slice(-EPS.length);throw e}
 
 function locate(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error("nogeo"));navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000})})}
 
@@ -185,8 +192,11 @@ async function search(pos){
  $("status").textContent="주변 장소를 찾는 중… (10~30초 걸릴 수 있어요)";$("out").innerHTML="";
  const ql=`[out:json][timeout:30];(nwr${A}["natural"="water"];way${A}["waterway"~"^(river|stream|canal)$"]["name"];nwr${A}["natural"~"^(beach|wetland)$"];);out geom(${bb});(nwr${A}["leisure"~"^(park|garden|nature_reserve)$"];nwr${A}["landuse"~"^(forest|meadow|cemetery)$"]["name"];nwr${A}["natural"="wood"]["name"];node${A}["natural"="peak"];nwr${A}["shop"="mall"];nwr${A}["railway"="station"]["name"];nwr${A}["leisure"~"^(stadium|sports_centre)$"]["name"];nwr${A}["amenity"~"^(university|college|grave_yard)$"];);out tags center;`;
  const qa=`[out:json][timeout:25];rel(around:${rd},${lat},${lon})["boundary"="administrative"]["admin_level"="8"];out geom;is_in(${lat},${lon})->.h;area.h["admin_level"~"^(6|7)$"];out tags;`;
- const t0=Date.now(),tick=setInterval(()=>{$("status").textContent=`주변 장소를 찾는 중… ${Math.round((Date.now()-t0)/1000)}초`},1000);
- let d,ad;try{[d,ad]=await Promise.all([overpass(ql),overpass(qa,25000).catch(()=>({elements:[]}))])}finally{clearInterval(tick)}
+ const ck="c:"+lat.toFixed(3)+","+lon.toFixed(3)+","+rd;let d,ad;
+ try{const c=JSON.parse(store.get(ck)||"null");if(c&&Date.now()-c[2]<6048e5)[d,ad]=c}catch(e){}
+ if(!d){const t0=Date.now();let srv="";const tick=setInterval(()=>{$("status").textContent=`주변 장소를 찾는 중… ${Math.round((Date.now()-t0)/1000)}초${srv}`},1000);
+  try{d=await overpass(ql,40000,(h,r)=>srv=r?` (서버가 붐벼서 다시 시도 중 ${r+1}/3)`:"");ad=await overpass(qa,25000).catch(()=>({elements:[]}))}finally{clearInterval(tick)}
+  try{localStorage.setItem(ck,JSON.stringify([d,ad,Date.now()]))}catch(e){}}
  const city=ad.elements.filter(e=>e.type==="area").sort((a,b)=>a.tags.admin_level-b.tags.admin_level).map(e=>e.tags.name).join(" ");
  const admins=ad.elements.filter(e=>e.members).map(e=>({lv:+e.tags.admin_level,name:e.tags.name,segs:e.members.filter(m=>m.role!=="inner"&&m.geometry).map(m=>m.geometry.filter(Boolean))})).sort((a,b)=>a.lv-b.lv);
  const addr=(la,lo,t)=>{const parts=[city,...admins.filter(a=>pip(la,lo,a.segs)).map(a=>a.name)].filter(Boolean);
